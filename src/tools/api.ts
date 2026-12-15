@@ -1313,11 +1313,17 @@ async function callApiTool(
 				return {content:[{type:"resource" as const, resource:{uri, mimeType:String(data.mimeType), blob:String(data.base64)}}]};
 			}
 		}
-		if (text.length <= config.maxResponseChars) return textResult(text);
 		const offset = Number(input.offset ?? 0);
+		if (!offset && text.length <= config.maxResponseChars) return textResult(text);
+		// Each page gets fresh API authority. Detect changes before joining chunks.
+		const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+		const snapshot = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
+		if (offset && (input.snapshot !== snapshot || offset >= text.length)) {
+			return errorResult(new Error("Chart data changed or cursor expired. Restart without offset or snapshot."), config);
+		}
 		const chunk = text.slice(offset, offset + Math.floor((config.maxResponseChars - 150) / 2));
 		const end = offset + chunk.length;
-		return textResult(JSON.stringify({chunk, total: text.length, nextOffset: end < text.length ? end : null}));
+		return textResult(JSON.stringify({snapshot, chunk, total: text.length, nextOffset: end < text.length ? end : null}));
 	}
 	return textResult(await formatResponse(response, config));
 }

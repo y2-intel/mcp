@@ -15,7 +15,7 @@ const write = { ...revision, ...request };
 const title = z.string().min(1).max(200);
 const row = z.record(z.string(), z.unknown());
 const operations = z.array(row).min(1).max(100).describe(
-	"Each operation is {op:'page',value:{title,header}}, {op:'remove',group,id}, {op:'order',group,ids}, or {op:group,create:boolean,item:completeRecord}. Groups are nodes, links, types, predicates, lines and sources. Read the current document first. New items require fresh UUIDs.",
+	"Each operation is {op:'page',value:{title,header}}, {op:'remove',group,id}, {op:'order',group,ids}, or {op:group,create:boolean,item:completeRecord}. Groups are nodes, links, types, predicates, lines and sources. Read the current document first. New items require fresh UUIDs. Use y2_get_openapi_operation with operationId applyProjectChart for complete item schemas. Read y2://charts/authoring for examples.",
 );
 const outline = z.object({
 	header: row.optional(),
@@ -33,9 +33,9 @@ function chart(action: string, fields: z.ZodRawShape, description: string, acces
 		name: "y2_" + action + "_project_chart",
 		title: action.charAt(0).toUpperCase() + action.slice(1) + " Project chart",
 		description: description + " Requires " + scopes.join(" and ") + (read ? "." : " and Y2_MCP_ENABLE_WRITE_TOOLS=1.") +
-			(paged ? " Large results return JSON text chunks. Repeat with nextOffset as offset and concatenate chunks before parsing." : ""),
+			(paged ? " Large results return JSON text chunks. Repeat with snapshot and nextOffset as offset. Concatenate chunks before parsing. Restart if the response changes." : ""),
 		method: "POST", path: "/project-charts/" + action, scopes,
-		inputSchema: {body: z.strictObject(fields), ...(paged ? {offset: z.number().int().nonnegative().optional()} : {})},
+		inputSchema: {body: z.strictObject(fields), ...(paged ? {offset: z.number().int().nonnegative().default(0).optional(), snapshot:z.string().optional()} : {})},
 		bodyParam: "body",
 		annotations: read || action === "export" ? readOnlyExternalToolAnnotations :
 			["create", "duplicate"].includes(action) ? additiveExternalToolAnnotations : destructiveExternalToolAnnotations,

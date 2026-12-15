@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Y2McpConfig } from "./config.js";
+import { registerChartAuthoring } from "./resources/chart-authoring.js";
 import { registerDocsResources } from "./resources/docs.js";
 import { registerAgentTools } from "./tools/ask-agent.js";
 import { registerExpandedApiTools } from "./tools/api.js";
@@ -20,6 +21,7 @@ export function createServer(config: Y2McpConfig): McpServer {
 	const client = new Y2Client(config);
 
 	registerDocsResources(server, client);
+	registerChartAuthoring(server);
 	if (config.enableAgentTool) {
 		registerAgentTools(server, client, config);
 	}

@@ -57,6 +57,9 @@ describe("createServer", () => {
 		for (const name of ["list","get","find","context"]) assert.ok(tools.includes("y2_" + name + "_project_chart"));
 		for (const name of ["create","apply","duplicate","match","export","default","delete"]) assert.ok(!tools.includes("y2_" + name + "_project_chart"));
 		await withClient({...env, Y2_MCP_ENABLE_WRITE_TOOLS:"1"}, async client => {
+			const resource=await client.readResource({uri:"y2://charts/authoring"});
+			assert.ok("text" in resource.contents[0]); const guide=JSON.parse(resource.contents[0].text);
+			assert.deepEqual(guide.operations.map((entry:{op:string})=>entry.op),["nodes","links"]);
 			const projectId="prj_"+"a".repeat(24);
 			const body={projectId,title:"Local charter",sentAt:Date.now(),requestId:crypto.randomUUID(),outline:{nodes:[{key:"city",name:"City"},{key:"vendor",name:"Vendor"}],links:[{from:"city",to:"vendor",caption:"paid"}]}};
 			const result=await client.callTool({name:"y2_create_project_chart",arguments:{body}});
@@ -64,15 +67,21 @@ describe("createServer", () => {
 			assert.equal(requests[0].url, "https://api.example.com/api/v1/project-charts/create");
 			assert.deepEqual(await requests[0].json(),body);
 			let offset: number | null = 0;
+			let snapshot: string | undefined;
 			let text="";
 			while (offset !== null) {
-				const reply = await client.callTool({ name:"y2_export_project_chart",arguments:{body:{projectId,chartId:"chart",expectedRevision:1},offset}});
+				const reply = await client.callTool({ name:"y2_export_project_chart",arguments:{body:{projectId,chartId:"chart",expectedRevision:1},offset,snapshot}});
 				const data = JSON.parse((reply.content as {text:string}[])[0].text);
+				assert.equal(snapshot ?? data.snapshot, data.snapshot);
+				snapshot = data.snapshot;
 				text+=data.chunk;
 				offset=data.nextOffset;
 				assert.ok(requests.length < 10);
 			}
 			assert.deepEqual(JSON.parse(text),payload);
+			globalThis.fetch = async () => jsonResponse({data:{svg:"changed",issues:[]}});
+			const stale = await client.callTool({name:"y2_export_project_chart",arguments:{body:{projectId,chartId:"chart",expectedRevision:1},offset:500,snapshot}});
+			assert.equal(stale.isError,true);
 			globalThis.fetch = async () => jsonResponse({data:{mimeType:"application/pdf",base64:"JVBERg==",issues:[]}});
 			const file=await client.callTool({name:"y2_export_project_chart",arguments:{body:{projectId,chartId:"chart",expectedRevision:2,format:"pdf"}}});
 			assert.deepEqual(file.content,[{type:"resource",resource:{uri:"y2://charts/chart/r2.pdf",mimeType:"application/pdf",blob:"JVBERg=="}}]);
