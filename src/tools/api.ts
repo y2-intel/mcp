@@ -1,3 +1,4 @@
+import { chartReadTools, chartWriteTools } from "./project-charts.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { Y2McpConfig } from "../config.js";
@@ -154,6 +155,7 @@ const severityValues: [string, ...string[]] = ["low", "medium", "high", "critica
 const regionValues: [string, ...string[]] = ["mena", "africa", "latam", "asiapac", "europe", "namerica"];
 
 const readTools: ApiToolDefinition[] = [
+	...chartReadTools,
 	...intelV2ReadTools,
 	{
 		name: "y2_get_report_signals",
@@ -1025,6 +1027,7 @@ const readTools: ApiToolDefinition[] = [
 ];
 
 const writeTools: ApiToolDefinition[] = [
+	...chartWriteTools,
 	...intelV2WriteTools,
 	{
 		name: "y2_create_profile",
@@ -1299,6 +1302,14 @@ async function callApiTool(
 		body: operation.bodyParam ? input[operation.bodyParam] : undefined,
 	});
 
+	if (operation.path.startsWith("/project-charts/") && response.ok) {
+		const text = await response.text();
+		if (text.length <= config.maxResponseChars) return textResult(text);
+		const offset = Number(input.offset ?? 0);
+		const chunk = text.slice(offset, offset + Math.floor((config.maxResponseChars - 150) / 2));
+		const end = offset + chunk.length;
+		return textResult(JSON.stringify({chunk, total: text.length, nextOffset: end < text.length ? end : null}));
+	}
 	return textResult(await formatResponse(response, config));
 }
 

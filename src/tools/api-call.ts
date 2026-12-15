@@ -95,7 +95,7 @@ export function registerApiCallTools(server: McpServer, client: Y2Client, config
 					|| operationPath.startsWith("/api/v1/agent-y2/")
 					|| operationPath === "/api/v1/chat/completions";
 				const isReadOnly = operation.method === "get"
-					|| (operation.method === "post" && operationPath === "/api/v2/intel/knowledge/retrieve");
+					|| (operation.method === "post" && (operationPath === "/api/v2/intel/knowledge/retrieve" || /^\/api\/v1\/project-charts\/(list|get|context|find)$/.test(operationPath)));
 				if (isAgent && !config.enableAgentTool) {
 					throw new Error("Set Y2_MCP_ENABLE_AGENT=1 to call Agent Y2 operations.");
 				}

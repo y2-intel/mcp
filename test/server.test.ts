@@ -45,6 +45,37 @@ describe("createServer", () => {
 		globalThis.fetch = originalFetch;
 	});
 
+	it("orchestrates Project charts with explicit write admission and recoverable response chunks", async () => {
+		const requests: Request[] = [];
+		const payload = { data: { svg: "a".repeat(2100), issues: [] } };
+		globalThis.fetch = async (input, init) => {
+			requests.push(new Request(input, init));
+			return jsonResponse(payload);
+		};
+		const env = { Y2_API_KEY: "y2_test", Y2_API_BASE_URL: "https://api.example.com", Y2_MCP_MAX_RESPONSE_CHARS: "1000" };
+		const tools = await listToolNames(env);
+		for (const name of ["list","get","find","context"]) assert.ok(tools.includes("y2_" + name + "_project_chart"));
+		for (const name of ["create","apply","duplicate","match","export","default","delete"]) assert.ok(!tools.includes("y2_" + name + "_project_chart"));
+		await withClient({...env, Y2_MCP_ENABLE_WRITE_TOOLS:"1"}, async client => {
+			const projectId="prj_"+"a".repeat(24);
+			const body={projectId,title:"Local charter",sentAt:Date.now(),requestId:crypto.randomUUID(),outline:{nodes:[{key:"city",name:"City"},{key:"vendor",name:"Vendor"}],links:[{from:"city",to:"vendor",caption:"paid"}]}};
+			const result=await client.callTool({name:"y2_create_project_chart",arguments:{body}});
+			assert.ok(!result.isError);
+			assert.equal(requests[0].url, "https://api.example.com/api/v1/project-charts/create");
+			assert.deepEqual(await requests[0].json(),body);
+			let offset: number | null = 0;
+			let text="";
+			while (offset !== null) {
+				const reply = await client.callTool({ name:"y2_export_project_chart",arguments:{body:{projectId,chartId:"chart",expectedRevision:1},offset}});
+				const data = JSON.parse((reply.content as {text:string}[])[0].text);
+				text+=data.chunk;
+				offset=data.nextOffset;
+				assert.ok(requests.length < 10);
+			}
+			assert.deepEqual(JSON.parse(text),payload);
+		});
+	});
+
 	it("does not expose Agent Y2 by default", async () => {
 		const tools = await listToolNames();
 		for (const toolName of [
