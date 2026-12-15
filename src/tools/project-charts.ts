@@ -54,6 +54,6 @@ export const chartWriteTools = [
 	chart("default", {...write, previous: id.nullable(), selected:z.boolean()}, "Set or clear the personal default. Supply the known previous default ID or null.", "write"),
 	chart("duplicate", {...write, title, operations: operations.optional()}, "Copy the local chart with fresh IDs and no live Y2 links.", "write"),
 	chart("match", {...write,nodeId:id,entityId:id,action:z.enum(["identity","background","disconnect"]),version:z.number().optional()}, "Connect Y2 as an identity or background with the candidate version, or disconnect. Preserves authored content.", "write", true),
-	chart("export", revision, "Export the specified saved revision as a complete SVG. Inspect issues before sharing.", "write"),
+	chart("export", {...revision,format:z.enum(["svg","pdf","png"]).optional()}, "Export the specified saved revision. SVG returns text with layout issues. PDF and PNG return an embedded MCP file.", "write"),
 	chart("delete", {...write,title}, "Delete a chart permanently. Supply the exact saved title.", "write"),
 ];

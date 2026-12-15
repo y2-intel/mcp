@@ -73,6 +73,9 @@ describe("createServer", () => {
 				assert.ok(requests.length < 10);
 			}
 			assert.deepEqual(JSON.parse(text),payload);
+			globalThis.fetch = async () => jsonResponse({data:{mimeType:"application/pdf",base64:"JVBERg==",issues:[]}});
+			const file=await client.callTool({name:"y2_export_project_chart",arguments:{body:{projectId,chartId:"chart",expectedRevision:2,format:"pdf"}}});
+			assert.deepEqual(file.content,[{type:"resource",resource:{uri:"y2://charts/chart/r2.pdf",mimeType:"application/pdf",blob:"JVBERg=="}}]);
 		});
 	});
 

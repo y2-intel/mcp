@@ -1304,6 +1304,15 @@ async function callApiTool(
 
 	if (operation.path.startsWith("/project-charts/") && response.ok) {
 		const text = await response.text();
+		if (operation.name === "y2_export_project_chart") {
+			const data = JSON.parse(text)?.data;
+			if (typeof data?.base64 === "string" && ["application/pdf", "image/png"].includes(data.mimeType)) {
+				const extension = data.mimeType === "image/png" ? "png" : "pdf";
+				const body = input.body as {chartId:string; expectedRevision:number};
+				const uri = "y2://charts/" + encodeURIComponent(body.chartId) + "/r" + body.expectedRevision + "." + extension;
+				return {content:[{type:"resource" as const, resource:{uri, mimeType:String(data.mimeType), blob:String(data.base64)}}]};
+			}
+		}
 		if (text.length <= config.maxResponseChars) return textResult(text);
 		const offset = Number(input.offset ?? 0);
 		const chunk = text.slice(offset, offset + Math.floor((config.maxResponseChars - 150) / 2));
