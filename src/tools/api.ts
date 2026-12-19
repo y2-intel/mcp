@@ -1,4 +1,4 @@
-import { chartReadTools, chartWriteTools } from "./project-charts.js";
+import { chartIfMatch, chartReadTools, chartToolNames, chartWriteTools } from "./project-charts.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { Y2McpConfig } from "../config.js";
@@ -1293,6 +1293,8 @@ async function callApiTool(
 	config: Y2McpConfig,
 	input: ToolInput,
 ) {
+	const chart = chartToolNames.has(operation.name);
+	if (chart && input.ifMatch !== undefined) input = { ...input, ifMatch: chartIfMatch(input.ifMatch) };
 	const built = buildOperation(operation, input);
 	const response = await client.request(built.path, {
 		method: operation.method,
@@ -1302,17 +1304,18 @@ async function callApiTool(
 		body: operation.bodyParam ? input[operation.bodyParam] : undefined,
 	});
 
-	if (operation.path.startsWith("/project-charts/") && response.ok) {
-		const text = await response.text();
-		if (operation.name === "y2_export_project_chart") {
-			const data = JSON.parse(text)?.data;
-			if (typeof data?.base64 === "string" && ["application/pdf", "image/png"].includes(data.mimeType)) {
-				const extension = data.mimeType === "image/png" ? "png" : "pdf";
-				const body = input.body as {chartId:string; expectedRevision:number};
-				const uri = "y2://charts/" + encodeURIComponent(body.chartId) + "/r" + body.expectedRevision + "." + extension;
-				return {content:[{type:"resource" as const, resource:{uri, mimeType:String(data.mimeType), blob:String(data.base64)}}]};
-			}
+	if (chart && response.ok) {
+		const etag = response.headers.get("etag");
+		const mimeType = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";
+		if (mimeType === "application/pdf" || mimeType === "image/png") {
+			const blob = Buffer.from(await response.arrayBuffer()).toString("base64");
+			const revision = /^"(r\d+)"$/.exec(etag ?? "")?.[1] ?? "latest";
+			const extension = mimeType === "image/png" ? "png" : "pdf";
+			const uri = "y2://charts/" + encodeURIComponent(String(input.chartId)) + "/" + revision + "." + extension;
+			return {content:[{type:"resource" as const, resource:{uri, mimeType, blob}}]};
 		}
+		const text = await response.text();
+		if (!text) return textResult(JSON.stringify({status: response.status, ...(etag ? {etag} : {})}));
 		const offset = Number(input.offset ?? 0);
 		if (!offset && text.length <= config.maxResponseChars) return textResult(text);
 		// Each page gets fresh API authority. Detect changes before joining chunks.
