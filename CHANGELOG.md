@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 - Added 23 typed Project chart tools for the REST chart API: list, read, create, edit, copy,
   delete and set default charts; preview and export them; find, inspect, link and unlink Y2
