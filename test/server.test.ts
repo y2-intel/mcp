@@ -102,6 +102,62 @@ describe("createServer", () => {
 		});
 	});
 
+	it("sends the arrange operation and reports layout lint from chart updates and previews", async () => {
+		const requests: Request[] = [];
+		const [fund, firm, link] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+		const lint = { overlaps: [[fund, firm]], offPage: [link], labelCollisions: [] };
+		let reply: unknown = { data: { revision: 3 }, meta: { layout: lint } };
+		globalThis.fetch = async (input, init) => {
+			requests.push(new Request(input, init));
+			return jsonResponse(reply, { headers: { etag: '"r3"' } });
+		};
+		const env = { Y2_API_KEY: "y2_test", Y2_API_BASE_URL: "https://api.example.com", Y2_MCP_ENABLE_WRITE_TOOLS: "1", Y2_MCP_MAX_RESPONSE_CHARS: "1000" };
+		await withClient(env, async (client) => {
+			const { tools } = await client.listTools();
+			for (const name of ["y2_update_project_chart", "y2_copy_project_chart"])
+				assert.match(JSON.stringify(tools.find((tool) => tool.name === name)?.inputSchema), /"const":"arrange"/, name);
+			const chartId = "pch_" + "b".repeat(24);
+			const update = (operations: unknown[]) =>
+				client.callTool({ name: "y2_update_project_chart", arguments: { chartId, ifMatch: "2", idempotencyKey: "arrange-by-type-1", body: { operations } } });
+			const operations = [
+				{ op: "nodes", create: false, item: { id: fund, pinned: true } },
+				{ op: "arrange", by: "type" },
+			];
+			const result = await update(operations);
+			assert.ok(!result.isError);
+			assert.equal(requests[0].method, "PATCH");
+			assert.equal(requests[0].headers.get("if-match"), '"r2"');
+			assert.equal(requests[0].headers.get("idempotency-key"), "arrange-by-type-1");
+			assert.deepEqual(await requests[0].json(), { operations });
+			const [payload, note] = (result.content as { text: string }[]).map((part) => part.text);
+			assert.deepEqual(JSON.parse(payload), reply);
+			const [summary, findings] = note.split("\n");
+			assert.match(summary, /^Layout lint: 1 overlapping node pair, 1 object off the page, 0 caption collisions\./);
+			assert.deepEqual(JSON.parse(findings), lint);
+			// Only the published layout is accepted; nothing reaches the API.
+			for (const op of [{ op: "arrange", by: "date" }, { op: "arrange" }, { op: "arrange", by: "type", pinned: true }])
+				assert.equal((await update([op])).isError, true, JSON.stringify(op));
+			assert.equal(requests.length, 1);
+
+			reply = { data: { revision: 3, svg: "<svg/>", issues: [] }, meta: { layout: { overlaps: [], offPage: [], labelCollisions: [] } } };
+			const clear = await client.callTool({ name: "y2_preview_project_chart", arguments: { chartId, ifMatch: "3" } });
+			assert.equal((clear.content as { text: string }[])[1].text, "Layout lint: clear. No overlapping nodes, nothing off the page and no caption collisions.");
+			// A chunked body carries the lint on its first page only.
+			reply = { data: { revision: 3, svg: "a".repeat(2100), issues: [] }, meta: { layout: lint } };
+			const first = await client.callTool({ name: "y2_preview_project_chart", arguments: { chartId } });
+			const pages = first.content as { text: string }[];
+			assert.equal(pages.length, 2);
+			assert.match(pages[1].text, /^Layout lint: 1 overlapping node pair/);
+			const { snapshot, nextOffset } = JSON.parse(pages[0].text);
+			const next = await client.callTool({ name: "y2_preview_project_chart", arguments: { chartId, offset: nextOffset, snapshot } });
+			assert.equal((next.content as unknown[]).length, 1);
+			// Responses without lint keep a single text block.
+			reply = { data: { revision: 3, svg: "<svg/>", issues: [] } };
+			const plain = await client.callTool({ name: "y2_preview_project_chart", arguments: { chartId } });
+			assert.deepEqual(plain.content, [{ type: "text", text: JSON.stringify(reply) }]);
+		});
+	});
+
 	it("does not expose Agent Y2 by default", async () => {
 		const tools = await listToolNames();
 		for (const toolName of [

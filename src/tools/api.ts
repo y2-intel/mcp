@@ -1,9 +1,9 @@
-import { chartIfMatch, chartReadTools, chartToolNames, chartWriteTools } from "./project-charts.js";
+import { chartIfMatch, chartLayoutNote, chartReadTools, chartToolNames, chartWriteTools } from "./project-charts.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { Y2McpConfig } from "../config.js";
 import { toApiPath } from "../openapi.js";
-import { errorResult, formatResponse, textResult } from "../text.js";
+import { errorResult, formatResponse, limitText, textResult } from "../text.js";
 import type { Y2Client } from "../y2-client.js";
 import type { ApiToolDefinition } from "./api-definition.js";
 import { intelV2ReadTools, intelV2WriteTools } from "./intel-v2.js";
@@ -1337,7 +1337,12 @@ async function callApiTool(
 		const text = await response.text();
 		if (!text) return textResult(JSON.stringify({status: response.status, ...(etag ? {etag} : {})}));
 		const offset = Number(input.offset ?? 0);
-		if (!offset && text.length <= config.maxResponseChars) return textResult(text);
+		// Layout lint rides on the first page, even when the body is chunked.
+		const note = offset ? undefined : chartLayoutNote(text);
+		const result = (body: string) => note
+			? {content: [{type: "text" as const, text: body}, {type: "text" as const, text: limitText(note, config.maxResponseChars)}]}
+			: textResult(body);
+		if (!offset && text.length <= config.maxResponseChars) return result(text);
 		// Each page gets fresh API authority. Detect changes before joining chunks.
 		const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
 		const snapshot = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
@@ -1346,7 +1351,7 @@ async function callApiTool(
 		}
 		const chunk = text.slice(offset, offset + Math.floor((config.maxResponseChars - 150) / 2));
 		const end = offset + chunk.length;
-		return textResult(JSON.stringify({snapshot, chunk, total: text.length, nextOffset: end < text.length ? end : null}));
+		return result(JSON.stringify({snapshot, chunk, total: text.length, nextOffset: end < text.length ? end : null}));
 	}
 	return textResult(await formatResponse(response, config));
 }

@@ -20,8 +20,13 @@ const ifMatch = z.string().min(1).max(40).describe(
 const idempotencyKey = z.string().min(8).max(200).regex(/^[A-Za-z0-9._:-]+$/).optional().describe(
 	"Optional retry key. Reuse it with the identical request after a lost response to get the original result for 24 hours.",
 );
-const operations = z.array(row).min(1).max(100).describe(
-	"Each operation is {op:'page',value:{title,header}}, {op:'remove',group,id}, {op:'order',group,ids}, or {op:group,create:boolean,item:completeRecord}. Groups are nodes, links, types, predicates, lines and sources. Read the current document first. New items require fresh UUIDs. Use y2_get_openapi_operation with operationId updateProjectChart for complete item schemas. Read y2://charts/authoring for examples.",
+const arrange = z.strictObject({
+	op: z.literal("arrange"),
+	by: z.enum(["type"]).describe("type: columns of investors, companies, people, places, then everything else."),
+}).describe("Lay out the visible, unpinned objects as the document stands at this point in the batch. Pinned and hidden objects stay put.");
+const operation = z.union([arrange, row.refine((op) => op.op !== "arrange", {message: "arrange takes only by:'type'."})]);
+const operations = z.array(operation).min(1).max(100).describe(
+	"Each operation is {op:'page',value:{title,header}}, {op:'remove',group,id}, {op:'order',group,ids}, {op:'arrange',by:'type'}, or {op:group,create:boolean,item:completeRecord}. Groups are nodes, links, types, predicates, lines and sources. Read the current document first. New items require fresh UUIDs. Pin objects that must keep their place before arranging. Use y2_get_openapi_operation with operationId updateProjectChart for complete item schemas. Read y2://charts/authoring for examples.",
 );
 const outline = z.object({
 	header: row.optional(),
@@ -96,7 +101,7 @@ const intelWrite = ["projects:write", "intel:explorer"];
 export const chartReadTools = [
 	tool({name:"y2_list_project_charts",title:"List Project charts",description:"List your private investigation charts in a Project, the default chart and which chart features are enabled.",method:"GET",base:"projects",suffix:"/charts",scopes:read,kind:"read"}),
 	tool({name:"y2_get_project_chart",title:"Get Project chart",description:"Read the complete chart document, custom vocabulary, revision and recent activity. Use the revision for ifMatch on writes.",method:"GET",base:"project-charts",scopes:read,kind:"read"}),
-	tool({name:"y2_preview_project_chart",title:"Preview Project chart",description:"Render the saved page as SVG with layout issues. Resolve issues before exporting PDF or PNG. Pass ifMatch to preview the exact revision you will export.",method:"GET",base:"project-charts",suffix:"/preview",scopes:write,ifMatch:"optional",kind:"read"}),
+	tool({name:"y2_preview_project_chart",title:"Preview Project chart",description:"Render the saved page as SVG with layout issues, plus layout lint naming overlapping, off-page and colliding objects by item ID. Resolve issues before exporting PDF or PNG. Pass ifMatch to preview the exact revision you will export.",method:"GET",base:"project-charts",suffix:"/preview",scopes:write,ifMatch:"optional",kind:"read"}),
 	tool({name:"y2_export_project_chart",title:"Export Project chart",description:"Download the saved page. SVG returns text; PDF and PNG return an embedded MCP file. Pass ifMatch to export the revision you previewed.",method:"GET",base:"project-charts",suffix:"/export",scopes:write,query:{format:z.enum(["svg","pdf","png"]).optional().describe("File format; PDF when omitted.")},ifMatch:"optional",kind:"read"}),
 	tool({name:"y2_find_project_chart_entities",title:"Find Y2 entities for a chart node",description:"Find up to 10 Y2 entities that may match a saved node. Nothing is linked.",method:"GET",base:"project-charts",suffix:"/candidates",scopes:intelRead,query:{nodeId:itemId,q:z.string().min(2).max(160).describe("Search text."),kind:z.enum(entityKinds).optional()},kind:"read"}),
 	tool({name:"y2_get_project_chart_node_context",title:"Get chart node context",description:"Inspect a node's linked Y2 entities, neighbors and public reporting, or preview a candidate with entityId.",method:"GET",base:"project-charts",suffix:"/context",scopes:intelRead,query:{nodeId:itemId,entityId:entityId.optional()},kind:"read"}),
@@ -109,7 +114,7 @@ export const chartReadTools = [
 export const chartWriteTools = [
 	tool({name:"y2_create_project_chart",title:"Create Project chart",description:"Create a blank or fully composed private link analysis from an outline.",method:"POST",base:"projects",suffix:"/charts",scopes:write,idempotent:true,body:{title,locale:z.enum(["en","es"]).optional(),outline},kind:"add"}),
 	tool({name:"y2_set_default_project_chart",title:"Set default Project chart",description:"Choose the chart that opens first for you in a Project, or pass chartId null to clear it.",method:"PUT",base:"projects",suffix:"/charts/default",scopes:write,body:{chartId:chartId.nullable()},kind:"change"}),
-	tool({name:"y2_update_project_chart",title:"Edit Project chart",description:"Edit, move, hide, cite, reorder or delete objects atomically at the revision named by ifMatch. Include reviewed link IDs only when the analyst deliberately confirmed them.",method:"PATCH",base:"project-charts",scopes:write,ifMatch:"required",idempotent:true,body:{operations,reviewed:z.array(itemId).max(500).optional()},kind:"change"}),
+	tool({name:"y2_update_project_chart",title:"Edit Project chart",description:"Edit, move, hide, cite, reorder, arrange or delete objects atomically at the revision named by ifMatch. {op:'arrange',by:'type'} lays out the unpinned objects by type. The result reports layout lint for the saved chart. Include reviewed link IDs only when the analyst deliberately confirmed them.",method:"PATCH",base:"project-charts",scopes:write,ifMatch:"required",idempotent:true,body:{operations,reviewed:z.array(itemId).max(500).optional()},kind:"change"}),
 	tool({name:"y2_copy_project_chart",title:"Copy Project chart",description:"Copy the chart with fresh item IDs and no live Y2 links, optionally editing the copy.",method:"POST",base:"project-charts",suffix:"/copies",scopes:write,ifMatch:"optional",idempotent:true,body:{title,operations:operations.optional()},kind:"add"}),
 	tool({name:"y2_delete_project_chart",title:"Delete Project chart",description:"Delete a chart and its versions permanently at the revision named by ifMatch. Confirm the title with the analyst first.",method:"DELETE",base:"project-charts",scopes:write,ifMatch:"required",kind:"change"}),
 	tool({name:"y2_link_project_chart_entity",title:"Link chart node to Y2",description:"Attach a reviewed Y2 entity as the node's identity or as background context, with the candidate version you reviewed. Authored content is preserved.",method:"POST",base:"project-charts",suffix:"/references",scopes:intelWrite,ifMatch:"required",idempotent:true,body:{nodeId:itemId,entityId,role:z.enum(["identity","background"]),version:z.number()},kind:"change"}),
@@ -127,6 +132,31 @@ export const chartWriteTools = [
 	tool({name:"y2_restore_project_chart_version",title:"Restore chart version",description:"Save a version as the chart's next revision. ifMatch names the chart revision you compared; pass the comparison digest.",method:"POST",base:"project-chart-versions",suffix:"/restorations",scopes:write,ifMatch:"required",idempotent:true,body:{digest:hex},kind:"change"}),
 ];
 export const chartToolNames = new Set([...chartReadTools, ...chartWriteTools].map((entry) => entry.name));
+
+type Layout = {overlaps?: unknown; offPage?: unknown; labelCollisions?: unknown};
+const count = (list: unknown, one: string, many: string) => {
+	const n = Array.isArray(list) ? list.length : 0;
+	return `${n} ${n === 1 ? one : many}`;
+};
+/** Reads meta.layout from a chart update or preview response as a short note. */
+export function chartLayoutNote(text: string): string | undefined {
+	let layout: Layout | undefined;
+	try {
+		layout = (JSON.parse(text) as {meta?: {layout?: Layout}}).meta?.layout;
+	} catch {
+		return undefined;
+	}
+	if (!layout || typeof layout !== "object") return undefined;
+	const {overlaps, offPage, labelCollisions} = layout;
+	if (![overlaps, offPage, labelCollisions].some((list) => Array.isArray(list) && list.length))
+		return "Layout lint: clear. No overlapping nodes, nothing off the page and no caption collisions.";
+	return "Layout lint: " + [
+		count(overlaps, "overlapping node pair", "overlapping node pairs"),
+		count(offPage, "object off the page", "objects off the page"),
+		count(labelCollisions, "caption collision", "caption collisions"),
+	].join(", ") + ". Each list names at most 100 item IDs. Move or pin nodes, or send {op:'arrange',by:'type'}.\n" +
+		JSON.stringify({overlaps, offPage, labelCollisions});
+}
 
 /** Accepts a bare revision such as 7 or r7 as the strong ETag "r7". */
 export function chartIfMatch(value: unknown) {
