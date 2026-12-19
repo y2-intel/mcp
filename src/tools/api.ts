@@ -1,3 +1,4 @@
+import { chartIfMatch, chartReadTools, chartToolNames, chartWriteTools } from "./project-charts.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { Y2McpConfig } from "../config.js";
@@ -154,6 +155,7 @@ const severityValues: [string, ...string[]] = ["low", "medium", "high", "critica
 const regionValues: [string, ...string[]] = ["mena", "africa", "latam", "asiapac", "europe", "namerica"];
 
 const readTools: ApiToolDefinition[] = [
+	...chartReadTools,
 	...intelV2ReadTools,
 	{
 		name: "y2_get_report_signals",
@@ -843,17 +845,37 @@ const readTools: ApiToolDefinition[] = [
 	{
 		name: "y2_list_cves_v2",
 		title: "List CVEs",
-		description: "List CVE entities. Requires intel:cyber.",
+		description:
+			"List CVE entities with disclosure summaries. Set catalog or any catalog filter to search the collected disclosure catalog, which defaults to Critical and High, latest source update first. Keep filters unchanged when following cursors. Requires intel:cyber.",
 		method: "GET",
 		path: "/api/v2/cyber/cves",
 		scopes: ["intel:cyber"],
 		inputSchema: {
 			cursor,
 			"fields[entities]": fields,
-			q: stringFilter("Optional full-text search on canonicalName, such as CVE-YYYY-NNNN."),
+			q: stringFilter(
+				"Optional CVE identifier search, such as CVE-YYYY-NNNN. In catalog mode, also searches vendor, product and disclosure text (up to 160 characters).",
+			),
+			catalog: z
+				.literal(true)
+				.optional()
+				.describe("Set true to search the collected disclosure catalog with priority filters."),
+			severity: enumFilter(
+				["all", "critical-high", "critical", "high", "medium", "low", "info", "unscored"],
+				"Optional catalog severity; critical-high when omitted in catalog mode.",
+			),
+			remediation: enumFilter(
+				["any", "fix_published", "workaround_published", "unknown"],
+				"Optional source-reported remediation; unknown does not establish that no fix exists.",
+			),
+			kev: enumFilter(["any", "true"], "Optional; true restricts the catalog to known exploited CVEs listed by CISA."),
+			sort: enumFilter(
+				["updated", "cvss"],
+				"Optional catalog ordering without a search query; updated when omitted. CVSS uses latest source update as its tie-breaker.",
+			),
 			limit: intFilter("Maximum CVEs to return.", { minimum: 1, maximum: 500, defaultValue: 50 }),
 		},
-		queryParams: ["q", "limit", "cursor", "fields[entities]"],
+		queryParams: ["q", "catalog", "severity", "remediation", "kev", "sort", "limit", "cursor", "fields[entities]"],
 		annotations: readOnlyExternalToolAnnotations,
 	},
 	{
@@ -1025,6 +1047,7 @@ const readTools: ApiToolDefinition[] = [
 ];
 
 const writeTools: ApiToolDefinition[] = [
+	...chartWriteTools,
 	...intelV2WriteTools,
 	{
 		name: "y2_create_profile",
@@ -1290,6 +1313,8 @@ async function callApiTool(
 	config: Y2McpConfig,
 	input: ToolInput,
 ) {
+	const chart = chartToolNames.has(operation.name);
+	if (chart && input.ifMatch !== undefined) input = { ...input, ifMatch: chartIfMatch(input.ifMatch) };
 	const built = buildOperation(operation, input);
 	const response = await client.request(built.path, {
 		method: operation.method,
@@ -1299,6 +1324,30 @@ async function callApiTool(
 		body: operation.bodyParam ? input[operation.bodyParam] : undefined,
 	});
 
+	if (chart && response.ok) {
+		const etag = response.headers.get("etag");
+		const mimeType = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";
+		if (mimeType === "application/pdf" || mimeType === "image/png") {
+			const blob = Buffer.from(await response.arrayBuffer()).toString("base64");
+			const revision = /^"(r\d+)"$/.exec(etag ?? "")?.[1] ?? "latest";
+			const extension = mimeType === "image/png" ? "png" : "pdf";
+			const uri = "y2://charts/" + encodeURIComponent(String(input.chartId)) + "/" + revision + "." + extension;
+			return {content:[{type:"resource" as const, resource:{uri, mimeType, blob}}]};
+		}
+		const text = await response.text();
+		if (!text) return textResult(JSON.stringify({status: response.status, ...(etag ? {etag} : {})}));
+		const offset = Number(input.offset ?? 0);
+		if (!offset && text.length <= config.maxResponseChars) return textResult(text);
+		// Each page gets fresh API authority. Detect changes before joining chunks.
+		const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+		const snapshot = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
+		if (offset && (input.snapshot !== snapshot || offset >= text.length)) {
+			return errorResult(new Error("Chart data changed or cursor expired. Restart without offset or snapshot."), config);
+		}
+		const chunk = text.slice(offset, offset + Math.floor((config.maxResponseChars - 150) / 2));
+		const end = offset + chunk.length;
+		return textResult(JSON.stringify({snapshot, chunk, total: text.length, nextOffset: end < text.length ? end : null}));
+	}
 	return textResult(await formatResponse(response, config));
 }
 

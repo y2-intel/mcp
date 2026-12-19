@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Added 23 typed Project chart tools for the REST chart API: list, read, create, edit, copy,
+  delete and set default charts; preview and export them; find, inspect, link and unlink Y2
+  entities; preview and import report, incident and ledger candidates; and save, compare,
+  restore and delete versions. Writes take `ifMatch` (the chart revision, such as `"r7"`)
+  and an optional `idempotencyKey`. PDF and PNG exports arrive as embedded MCP files.
+- Large chart responses arrive as JSON text chunks with a snapshot digest, so a change between
+  pages restarts the read instead of joining two versions.
+- `y2_list_cves_v2` takes the published disclosure catalog filters: `catalog`, `severity`,
+  `remediation`, `kev` and `sort`. None is sent unless you set it, because any of them switches
+  the API to catalog search.
+
 ## 0.4.1
 
 - Synchronized all 79 published operations with typed MCP tools. Added

@@ -45,6 +45,63 @@ describe("createServer", () => {
 		globalThis.fetch = originalFetch;
 	});
 
+	it("orchestrates Project charts with explicit write admission and recoverable response chunks", async () => {
+		const requests: Request[] = [];
+		const payload = { data: { revision: 1, svg: "a".repeat(2100), issues: [] } };
+		globalThis.fetch = async (input, init) => {
+			requests.push(new Request(input, init));
+			return jsonResponse(payload);
+		};
+		const env = { Y2_API_KEY: "y2_test", Y2_API_BASE_URL: "https://api.example.com", Y2_MCP_MAX_RESPONSE_CHARS: "1000" };
+		const tools = await listToolNames(env);
+		for (const name of ["y2_list_project_charts","y2_get_project_chart","y2_find_project_chart_entities","y2_get_project_chart_node_context","y2_export_project_chart"]) assert.ok(tools.includes(name), name);
+		for (const name of ["y2_create_project_chart","y2_update_project_chart","y2_copy_project_chart","y2_link_project_chart_entity","y2_set_default_project_chart","y2_delete_project_chart","y2_restore_project_chart_version"]) assert.ok(!tools.includes(name), name);
+		await withClient({...env, Y2_MCP_ENABLE_WRITE_TOOLS:"1"}, async client => {
+			const resource=await client.readResource({uri:"y2://charts/authoring"});
+			assert.ok("text" in resource.contents[0]); const guide=JSON.parse(resource.contents[0].text);
+			assert.deepEqual(guide.operations.map((entry:{op:string})=>entry.op),["nodes","links"]);
+			const projectId="prj_"+"a".repeat(24);
+			const chartId="pch_"+"b".repeat(24);
+			const body={title:"Local charter",outline:{nodes:[{key:"city",name:"City"},{key:"vendor",name:"Vendor"}],links:[{from:"city",to:"vendor",caption:"paid"}]}};
+			const result=await client.callTool({name:"y2_create_project_chart",arguments:{projectId,idempotencyKey:"create-charter-1",body}});
+			assert.ok(!result.isError);
+			assert.equal(requests[0].method, "POST");
+			assert.equal(requests[0].url, `https://api.example.com/api/v1/projects/${projectId}/charts`);
+			assert.equal(requests[0].headers.get("idempotency-key"), "create-charter-1");
+			assert.deepEqual(await requests[0].json(),body);
+			// A bare revision becomes the strong ETag the API expects.
+			await client.callTool({name:"y2_update_project_chart",arguments:{chartId,ifMatch:"7",body:{operations:[{op:"remove",group:"nodes",id:crypto.randomUUID()}]}}});
+			assert.equal(requests[1].method, "PATCH");
+			assert.equal(requests[1].headers.get("if-match"), '"r7"');
+			let offset: number | null = 0;
+			let snapshot: string | undefined;
+			let text="";
+			while (offset !== null) {
+				const reply = await client.callTool({ name:"y2_preview_project_chart",arguments:{chartId,ifMatch:'"r1"',offset,snapshot}});
+				const data = JSON.parse((reply.content as {text:string}[])[0].text);
+				assert.equal(snapshot ?? data.snapshot, data.snapshot);
+				snapshot = data.snapshot;
+				text+=data.chunk;
+				offset=data.nextOffset;
+				assert.ok(requests.length < 12);
+			}
+			assert.deepEqual(JSON.parse(text),payload);
+			assert.equal(new URL(requests.at(-1)!.url).pathname, `/api/v1/project-charts/${chartId}/preview`);
+			globalThis.fetch = async () => jsonResponse({data:{revision:1,svg:"changed",issues:[]}});
+			const stale = await client.callTool({name:"y2_preview_project_chart",arguments:{chartId,offset:500,snapshot}});
+			assert.equal(stale.isError,true);
+			globalThis.fetch = async (input) => {
+				assert.equal(new URL(new Request(input).url).searchParams.get("format"), "pdf");
+				return new Response(Buffer.from("%PDF"), {headers:{"content-type":"application/pdf",etag:'"r2"'}});
+			};
+			const file=await client.callTool({name:"y2_export_project_chart",arguments:{chartId,format:"pdf",ifMatch:"r2"}});
+			assert.deepEqual(file.content,[{type:"resource",resource:{uri:`y2://charts/${chartId}/r2.pdf`,mimeType:"application/pdf",blob:"JVBERg=="}}]);
+			globalThis.fetch = async () => new Response(null, {status:204,headers:{etag:'"r3"'}});
+			const unlinked=await client.callTool({name:"y2_unlink_project_chart_entity",arguments:{chartId,nodeId:crypto.randomUUID(),entityId:"ent_"+"c".repeat(24),ifMatch:"2"}});
+			assert.deepEqual(JSON.parse((unlinked.content as {text:string}[])[0].text),{status:204,etag:'"r3"'});
+		});
+	});
+
 	it("does not expose Agent Y2 by default", async () => {
 		const tools = await listToolNames();
 		for (const toolName of [
@@ -152,6 +209,37 @@ describe("createServer", () => {
 
 				assert.equal(requests[0].url, "https://api.example.com/api/v2/incidents?category=cyber&limit=3");
 				assert.equal(requests[0].headers.get("authorization"), "Bearer y2_test");
+			},
+		);
+	});
+
+	it("forwards CVE catalog filters only when requested", async () => {
+		const requests: Request[] = [];
+		globalThis.fetch = async (input, init) => {
+			requests.push(new Request(input, init));
+			return jsonResponse({ ok: true });
+		};
+
+		await withClient(
+			{ Y2_API_KEY: "y2_test", Y2_API_BASE_URL: "https://api.example.com" },
+			async (client) => {
+				// Any catalog filter switches the API to catalog mode, so none is sent by default.
+				await client.callTool({ name: "y2_list_cves_v2", arguments: { q: "CVE-2024-3094" } });
+				await client.callTool({
+					name: "y2_list_cves_v2",
+					arguments: { q: "openssl", catalog: true, severity: "critical", remediation: "fix_published", kev: "true", sort: "cvss", limit: 5 },
+				});
+				for (const args of [{ catalog: false }, { kev: "false" }, { severity: "severe" }]) {
+					const result = await client.callTool({ name: "y2_list_cves_v2", arguments: args });
+					assert.equal(result.isError, true, JSON.stringify(args));
+				}
+
+				assert.equal(requests.length, 2);
+				assert.equal(requests[0].url, "https://api.example.com/api/v2/cyber/cves?q=CVE-2024-3094&limit=50");
+				assert.equal(
+					requests[1].url,
+					"https://api.example.com/api/v2/cyber/cves?q=openssl&catalog=true&severity=critical&remediation=fix_published&kev=true&sort=cvss&limit=5",
+				);
 			},
 		);
 	});
