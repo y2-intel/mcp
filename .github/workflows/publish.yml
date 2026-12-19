@@ -22,17 +22,17 @@ jobs:
           registry-url: "https://registry.npmjs.org"
           cache: npm
 
+      # Trusted publishing (OIDC) needs npm 11.5.1 or later; see NOTE.md.
+      - name: Use npm 11
+        run: npm install -g npm@11
+
       - name: Install dependencies
         run: npm ci
 
       - name: Run release check
         run: npm run release:check
 
-      - name: Verify npm auth
-        run: npm whoami --registry=https://registry.npmjs.org
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-
+      # A trusted publisher takes precedence; NPM_TOKEN is only the fallback.
       - name: Publish package
         run: npm publish --access public --provenance
         env:
