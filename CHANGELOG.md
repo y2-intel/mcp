@@ -8,6 +8,8 @@
 - Chart updates and previews report layout lint after the payload: overlapping objects,
   objects off the page and caption collisions, each with their IDs. Responses without layout
   findings read as before.
+- A write with a stale `ifMatch` now reports the chart's current ETag with the 412 error, as
+  the tool descriptions promise, so an agent can read again and reconcile.
 
 ## 0.5.0
 

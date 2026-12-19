@@ -205,6 +205,7 @@ export class Y2Client {
 			status: response.status,
 			code,
 			retryAfter: response.headers.get("retry-after") ?? undefined,
+			etag: response.headers.get("etag") ?? undefined,
 		});
 	}
 }

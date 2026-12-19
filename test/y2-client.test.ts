@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { loadConfig } from "../src/config.js";
-import { Y2ApiError } from "../src/errors.js";
+import { formatToolError, Y2ApiError } from "../src/errors.js";
 import { Y2Client } from "../src/y2-client.js";
 
 const originalFetch = globalThis.fetch;
@@ -118,6 +118,28 @@ describe("Y2Client", () => {
 				assert.equal(error.code, "INSUFFICIENT_SCOPE");
 				assert.equal(error.retryAfter, "60");
 				assert.equal(error.message, "Requires agent:y2");
+				return true;
+			},
+		);
+	});
+
+	it("reports the current ETag when a stale If-Match fails", async () => {
+		globalThis.fetch = async () =>
+			jsonResponse(
+				{ error: { code: "PRECONDITION_FAILED", message: "The chart changed after it was read" } },
+				{ status: 412, headers: { etag: '"r9"' } },
+			);
+
+		const config = loadConfig({ Y2_API_KEY: "y2_test" });
+		const client = new Y2Client(config);
+
+		await assert.rejects(
+			() => client.requestJson("/api/v1/project-charts/pch_1"),
+			(error: unknown) => {
+				assert.ok(error instanceof Y2ApiError);
+				assert.equal(error.status, 412);
+				assert.equal(error.etag, '"r9"');
+				assert.match(formatToolError(error, config), /Current ETag: "r9"\./);
 				return true;
 			},
 		);
