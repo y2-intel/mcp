@@ -213,6 +213,37 @@ describe("createServer", () => {
 		);
 	});
 
+	it("forwards CVE catalog filters only when requested", async () => {
+		const requests: Request[] = [];
+		globalThis.fetch = async (input, init) => {
+			requests.push(new Request(input, init));
+			return jsonResponse({ ok: true });
+		};
+
+		await withClient(
+			{ Y2_API_KEY: "y2_test", Y2_API_BASE_URL: "https://api.example.com" },
+			async (client) => {
+				// Any catalog filter switches the API to catalog mode, so none is sent by default.
+				await client.callTool({ name: "y2_list_cves_v2", arguments: { q: "CVE-2024-3094" } });
+				await client.callTool({
+					name: "y2_list_cves_v2",
+					arguments: { q: "openssl", catalog: true, severity: "critical", remediation: "fix_published", kev: "true", sort: "cvss", limit: 5 },
+				});
+				for (const args of [{ catalog: false }, { kev: "false" }, { severity: "severe" }]) {
+					const result = await client.callTool({ name: "y2_list_cves_v2", arguments: args });
+					assert.equal(result.isError, true, JSON.stringify(args));
+				}
+
+				assert.equal(requests.length, 2);
+				assert.equal(requests[0].url, "https://api.example.com/api/v2/cyber/cves?q=CVE-2024-3094&limit=50");
+				assert.equal(
+					requests[1].url,
+					"https://api.example.com/api/v2/cyber/cves?q=openssl&catalog=true&severity=critical&remediation=fix_published&kev=true&sort=cvss&limit=5",
+				);
+			},
+		);
+	});
+
 	it("allows public x402 receipt lookup without Y2_API_KEY", async () => {
 		const requests: Request[] = [];
 		globalThis.fetch = async (input, init) => {

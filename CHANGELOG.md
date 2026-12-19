@@ -9,6 +9,9 @@
   and an optional `idempotencyKey`. PDF and PNG exports arrive as embedded MCP files.
 - Large chart responses arrive as JSON text chunks with a snapshot digest, so a change between
   pages restarts the read instead of joining two versions.
+- `y2_list_cves_v2` takes the published disclosure catalog filters: `catalog`, `severity`,
+  `remediation`, `kev` and `sort`. None is sent unless you set it, because any of them switches
+  the API to catalog search.
 
 ## 0.4.1
 

@@ -845,17 +845,37 @@ const readTools: ApiToolDefinition[] = [
 	{
 		name: "y2_list_cves_v2",
 		title: "List CVEs",
-		description: "List CVE entities. Requires intel:cyber.",
+		description:
+			"List CVE entities with disclosure summaries. Set catalog or any catalog filter to search the collected disclosure catalog, which defaults to Critical and High, latest source update first. Keep filters unchanged when following cursors. Requires intel:cyber.",
 		method: "GET",
 		path: "/api/v2/cyber/cves",
 		scopes: ["intel:cyber"],
 		inputSchema: {
 			cursor,
 			"fields[entities]": fields,
-			q: stringFilter("Optional full-text search on canonicalName, such as CVE-YYYY-NNNN."),
+			q: stringFilter(
+				"Optional CVE identifier search, such as CVE-YYYY-NNNN. In catalog mode, also searches vendor, product and disclosure text (up to 160 characters).",
+			),
+			catalog: z
+				.literal(true)
+				.optional()
+				.describe("Set true to search the collected disclosure catalog with priority filters."),
+			severity: enumFilter(
+				["all", "critical-high", "critical", "high", "medium", "low", "info", "unscored"],
+				"Optional catalog severity; critical-high when omitted in catalog mode.",
+			),
+			remediation: enumFilter(
+				["any", "fix_published", "workaround_published", "unknown"],
+				"Optional source-reported remediation; unknown does not establish that no fix exists.",
+			),
+			kev: enumFilter(["any", "true"], "Optional; true restricts the catalog to known exploited CVEs listed by CISA."),
+			sort: enumFilter(
+				["updated", "cvss"],
+				"Optional catalog ordering without a search query; updated when omitted. CVSS uses latest source update as its tie-breaker.",
+			),
 			limit: intFilter("Maximum CVEs to return.", { minimum: 1, maximum: 500, defaultValue: 50 }),
 		},
-		queryParams: ["q", "limit", "cursor", "fields[entities]"],
+		queryParams: ["q", "catalog", "severity", "remediation", "kev", "sort", "limit", "cursor", "fields[entities]"],
 		annotations: readOnlyExternalToolAnnotations,
 	},
 	{

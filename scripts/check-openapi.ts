@@ -150,7 +150,9 @@ async function main() {
 				const input = properties?.[name];
 				assert.ok(input, `${tool.name}: missing ${parameter.in} parameter ${parameter.name}`);
 				if (parameter.required) assert.ok(tool.inputSchema.required?.includes(name), `${tool.name}: ${name} must be required`);
-				if (parameter.schema.enum) assert.deepEqual([...input.enum ?? []].sort(), [...parameter.schema.enum].sort(), `${tool.name}: ${name} enum differs`);
+				// Zod emits a one-value enum, such as catalog: [true], as const.
+				const allowed = input.enum ?? ("const" in input ? [(input as OpenApiSchema & { const: unknown }).const] : []);
+				if (parameter.schema.enum) assert.deepEqual([...allowed].sort(), [...parameter.schema.enum].sort(), `${tool.name}: ${name} enum differs`);
 				if (typeof parameter.schema.maximum === "number") assert.ok(typeof input.maximum === "number" && input.maximum <= parameter.schema.maximum, `${tool.name}: ${name} exceeds API maximum`);
 				if (typeof parameter.schema.minimum === "number") assert.ok(typeof input.minimum === "number" && input.minimum >= parameter.schema.minimum, `${tool.name}: ${name} is below API minimum`);
 				if (typeof parameter.schema.exclusiveMinimum === "number") {
