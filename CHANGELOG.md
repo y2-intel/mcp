@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0
+
+- `y2_update_project_chart` takes an `{ "op": "arrange", "by": "type" }` operation. It lays
+  out the chart by object type in the same batch and the same revision, and never moves pinned
+  or hidden objects. An unknown `by` is refused before any request is sent.
+- Chart updates and previews report layout lint after the payload: overlapping objects,
+  objects off the page and caption collisions, each with their IDs. Responses without layout
+  findings read as before.
+
 ## 0.5.0
 
 - Added 23 typed Project chart tools for the REST chart API: list, read, create, edit, copy,

@@ -11,7 +11,7 @@ import { registerPrompts } from "./tools/prompts.js";
 import { registerReportTools } from "./tools/reports.js";
 import { Y2Client } from "./y2-client.js";
 
-const VERSION = "0.5.0";
+const VERSION = "0.6.0";
 
 export function createServer(config: Y2McpConfig): McpServer {
 	const server = new McpServer({
