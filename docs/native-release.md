@@ -1,6 +1,8 @@
 # Native integration release operations
 
-Display name: **Y2 Intel**. Package identifier: `y2-intel`. Hosted version: `0.6.0`.
+Display name: **Y2 Intel**. Package identifier: `y2-intel`. Hosted version: `0.4.1` (Worker
+`y2-intel-mcp-v2`). The hosted Worker (`worker/`) shares no tool code with the npm package
+(`src/`), so it is redeployed only when `worker/` or `ui/` changes, not on every package release.
 
 ## Service and ownership
 
@@ -59,8 +61,19 @@ codes describe queried areas; coordinates returned by the API describe public ev
    canonical URL: substituting the deployment's direct `.convex.cloud` URL changes the Convex
    Auth browser session namespace. Deploy that web artifact to the existing `y2-platform`
    Netlify site. Preserve generated sitemap output.
-5. Run `npm run deploy:native`. Record the Worker version, KV namespace ID, both repository
-   SHAs, Convex target, and Netlify deploy ID in the platform release evidence.
+5. Do not run `npm run deploy:native` against production. The committed `wrangler.jsonc` names
+   `y2-intel-mcp`, which does not exist: that command would create it and try to claim
+   `mcp.y2.dev` from the live Worker, `y2-intel-mcp-v2`. Since the December 12, 2026 cutover the
+   live Worker runs root vars (`MCP_ORIGIN`, `Y2_ORIGIN`, `API_ORIGIN` on the root hostnames)
+   with its own KV namespace and rate-limit namespace, and no committed configuration matches
+   it. Until one does, upload a version from a configuration that matches the live version's
+   bindings (check them with `wrangler versions view`), then deploy it by ID:
+   - `wrangler versions upload`
+   - `wrangler versions deploy <version-id>@100`
+
+   Keep the previous version ID for rollback. Record the Worker version, KV namespace ID, and
+   both repository SHAs in the platform release evidence.
+
 6. Check `/health`, both OAuth discovery documents, unauthenticated `401` with resource
    metadata, and the full production consent → tool → refresh → revoke flow.
 7. Verify native views in actual Claude and ChatGPT. Local bridge fixtures prove browser
