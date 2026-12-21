@@ -1331,7 +1331,13 @@ async function callApiTool(
 			const blob = Buffer.from(await response.arrayBuffer()).toString("base64");
 			const revision = /^"(r\d+)"$/.exec(etag ?? "")?.[1] ?? "latest";
 			const extension = mimeType === "image/png" ? "png" : "pdf";
-			const uri = "y2://charts/" + encodeURIComponent(String(input.chartId)) + "/" + revision + "." + extension;
+			// Keep the revision in the resource identity, leaving the final path
+			// component for the portable download name supplied by the API.
+			const attachment = /^attachment; filename="([a-z0-9][a-z0-9-]{0,152})\.(png|pdf)"$/i.exec(
+				response.headers.get("content-disposition") ?? "",
+			);
+			const stem = attachment?.[2] === extension ? attachment[1] : "project-chart";
+			const uri = `y2://charts/${encodeURIComponent(String(input.chartId))}/${revision}/${stem}.${extension}`;
 			return {content:[{type:"resource" as const, resource:{uri, mimeType, blob}}]};
 		}
 		const text = await response.text();

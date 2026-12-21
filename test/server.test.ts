@@ -92,10 +92,18 @@ describe("createServer", () => {
 			assert.equal(stale.isError,true);
 			globalThis.fetch = async (input) => {
 				assert.equal(new URL(new Request(input).url).searchParams.get("format"), "pdf");
-				return new Response(Buffer.from("%PDF"), {headers:{"content-type":"application/pdf",etag:'"r2"'}});
+				return new Response(Buffer.from("%PDF"), {headers:{"content-type":"application/pdf",etag:'"r2"',"content-disposition":'attachment; filename="texas-industrial-sites.pdf"'}});
 			};
 			const file=await client.callTool({name:"y2_export_project_chart",arguments:{chartId,format:"pdf",ifMatch:"r2"}});
-			assert.deepEqual(file.content,[{type:"resource",resource:{uri:`y2://charts/${chartId}/r2.pdf`,mimeType:"application/pdf",blob:"JVBERg=="}}]);
+			assert.deepEqual(file.content,[{type:"resource",resource:{uri:`y2://charts/${chartId}/r2/texas-industrial-sites.pdf`,mimeType:"application/pdf",blob:"JVBERg=="}}]);
+			for (const name of ["../other.pdf", "bad.png", "pch_abc-r2.pdf"]) {
+				globalThis.fetch = async () => new Response(Buffer.from("%PDF"), {headers:{
+					"content-type":"application/pdf",
+					"content-disposition":`attachment; filename="${name}"`,
+				}});
+				const fallback=await client.callTool({name:"y2_export_project_chart",arguments:{chartId,format:"pdf"}});
+				assert.deepEqual(fallback.content,[{type:"resource",resource:{uri:`y2://charts/${chartId}/latest/project-chart.pdf`,mimeType:"application/pdf",blob:"JVBERg=="}}]);
+			}
 			globalThis.fetch = async () => new Response(null, {status:204,headers:{etag:'"r3"'}});
 			const unlinked=await client.callTool({name:"y2_unlink_project_chart_entity",arguments:{chartId,nodeId:crypto.randomUUID(),entityId:"ent_"+"c".repeat(24),ifMatch:"2"}});
 			assert.deepEqual(JSON.parse((unlinked.content as {text:string}[])[0].text),{status:204,etag:'"r3"'});
