@@ -147,9 +147,17 @@ describe("createServer", () => {
 				assert.equal((await update([op])).isError, true, JSON.stringify(op));
 			assert.equal(requests.length, 1);
 
-			reply = { data: { revision: 3, svg: "<svg/>", issues: [] }, meta: { layout: { overlaps: [], offPage: [], labelCollisions: [] } } };
+			// Older API responses omit underLabels. Preserve their original summary.
+			const legacy = { overlaps: [], offPage: [], labelCollisions: [] };
+			reply = { data: { revision: 3, svg: "<svg/>", issues: [] }, meta: { layout: legacy } };
 			const clear = await client.callTool({ name: "y2_preview_project_chart", arguments: { chartId, ifMatch: "3" } });
 			assert.equal((clear.content as { text: string }[])[1].text, "Layout lint: clear. No overlapping nodes, nothing off the page and no caption collisions.");
+			const crossing = { ...legacy, underLabels: [[link, firm]] };
+			reply = { data: { revision: 3, svg: "<svg/>", issues: [] }, meta: { layout: crossing } };
+			const preview = await client.callTool({ name: "y2_preview_project_chart", arguments: { chartId, ifMatch: "3" } });
+			const [warning, pairs] = (preview.content as { text: string }[])[1].text.split("\n");
+			assert.match(warning, /1 line under a label\./);
+			assert.deepEqual(JSON.parse(pairs), crossing);
 			// A chunked body carries the lint on its first page only.
 			reply = { data: { revision: 3, svg: "a".repeat(2100), issues: [] }, meta: { layout: lint } };
 			const first = await client.callTool({ name: "y2_preview_project_chart", arguments: { chartId } });

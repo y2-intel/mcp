@@ -133,7 +133,7 @@ export const chartWriteTools = [
 ];
 export const chartToolNames = new Set([...chartReadTools, ...chartWriteTools].map((entry) => entry.name));
 
-type Layout = {overlaps?: unknown; offPage?: unknown; labelCollisions?: unknown};
+type Layout = {overlaps?: unknown; offPage?: unknown; labelCollisions?: unknown; underLabels?: unknown};
 const count = (list: unknown, one: string, many: string) => {
 	const n = Array.isArray(list) ? list.length : 0;
 	return `${n} ${n === 1 ? one : many}`;
@@ -147,15 +147,18 @@ export function chartLayoutNote(text: string): string | undefined {
 		return undefined;
 	}
 	if (!layout || typeof layout !== "object") return undefined;
-	const {overlaps, offPage, labelCollisions} = layout;
-	if (![overlaps, offPage, labelCollisions].some((list) => Array.isArray(list) && list.length))
+	const {overlaps, offPage, labelCollisions, underLabels} = layout;
+	if (![overlaps, offPage, labelCollisions, underLabels].some((list) => Array.isArray(list) && list.length))
 		return "Layout lint: clear. No overlapping nodes, nothing off the page and no caption collisions.";
-	return "Layout lint: " + [
+	const counts = [
 		count(overlaps, "overlapping node pair", "overlapping node pairs"),
 		count(offPage, "object off the page", "objects off the page"),
 		count(labelCollisions, "caption collision", "caption collisions"),
-	].join(", ") + ". Each list names at most 100 item IDs. Move or pin nodes, or send {op:'arrange',by:'type'}.\n" +
-		JSON.stringify({overlaps, offPage, labelCollisions});
+	];
+	if (Array.isArray(underLabels))
+		counts.push(count(underLabels, "line under a label", "lines under labels"));
+	return "Layout lint: " + counts.join(", ") + ". Each list names at most 100 item IDs. Move or pin nodes, or send {op:'arrange',by:'type'}.\n" +
+		JSON.stringify({overlaps, offPage, labelCollisions, underLabels});
 }
 
 /** Accepts a bare revision such as 7 or r7 as the strong ETag "r7". */
